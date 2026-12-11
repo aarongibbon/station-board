@@ -1,54 +1,17 @@
 import argparse
-import json
-import os
-from tkinter import *
 
 from _version import __version__
+from board_controller import BoardController
+from board_data import ServiceSource
+from config import (
+    DEFAULT_PLATFORMS,
+    loadConfig,
+    validate_platforms,
+    validate_positive_dimension,
+)
 from logger import configure_logger
 from platform_fallback import validate_platform_fallback_config
-from stationBoard import StationBoard
-
-DEFAULT_PLATFORMS = [1, 2]
-
-
-def loadConfig():
-    # Look for config.json in current working directory
-    config_path = "config.json"
-
-    if not os.path.exists(config_path):
-        raise FileNotFoundError(
-            f"config.json not found in current directory: {os.getcwd()}"
-        )
-
-    with open(config_path, "r") as programConfig:
-        config = json.load(programConfig)
-        return config
-
-
-def getScreenDimensions():
-    root = Tk()
-    root.withdraw()
-    dimensions = (root.winfo_screenwidth(), root.winfo_screenheight())
-    root.destroy()
-    return dimensions
-
-
-def validate_positive_dimension(name, value):
-    if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
-        raise ValueError(f"{name} must be a positive integer, got {value!r}")
-
-
-def validate_platforms(platforms):
-    if not isinstance(platforms, list) or not platforms:
-        raise ValueError("platforms must be a non-empty list")
-    if any(
-        isinstance(platform, bool) or not isinstance(platform, int) or platform <= 0
-        for platform in platforms
-    ):
-        raise ValueError("platforms must contain only positive integers")
-    if len(platforms) != len(set(platforms)):
-        raise ValueError("platforms must not contain duplicates")
-
+from ui.tk_display import TkDisplay, screen_size
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
@@ -83,7 +46,7 @@ if __name__ == "__main__":
     )
     if station_board_width is None or station_board_height is None:
         logger.info("Station dimensions not fully configured; detecting display size")
-        screen_width, screen_height = getScreenDimensions()
+        screen_width, screen_height = screen_size()
         logger.info(f"Detected display dimensions: {screen_width}x{screen_height}")
         if station_board_width is None:
             station_board_width = screen_width
@@ -106,12 +69,11 @@ if __name__ == "__main__":
         f"platform height: {platform_board_height}"
     )
 
-    StationBoard(
+    source = ServiceSource(
         station,
         config["api_token"],
-        platforms=platforms,
-        platform_board_width=platform_board_width,
-        platform_board_height=platform_board_height,
         platform_fallback=platform_fallback,
         test=args.test,
     )
+    display = TkDisplay(platforms, platform_board_width, platform_board_height)
+    BoardController(source, display).start()
