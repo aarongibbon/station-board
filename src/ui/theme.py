@@ -1,4 +1,4 @@
-BOARD_FONT = "London Underground"
+BOARD_FONT = "Dot Matrix"
 BOARD_FONT_SIZE = 24
 BOARD_FONT_COLOUR = "white"
 BASE_BOARD_WIDTH = 800

@@ -1,8 +1,10 @@
 """tkinter implementation of the ui.base display interface."""
 
 import logging
+import time
 from collections.abc import Callable
 import tkinter as tk
+import tkinter.font as tkfont
 
 from board_model import PlatformView
 from ui.base import Display, PlatformDisplay
@@ -15,6 +17,11 @@ from ui.theme import (
 )
 
 logger = logging.getLogger("station_board")
+
+# Calling-points scroll: speed in pixels per second (times font_scale), and how long
+# the text rests at the start before it begins to move.
+SCROLL_PX_PER_SEC = 80
+SCROLL_PAUSE_S = 2.0
 
 
 def screen_size() -> tuple[int, int]:
@@ -185,15 +192,9 @@ class PlatformBoard(PlatformDisplay):
         self.service3rd = ServiceRow(self.rowE, font_scale=0.75 * font_scale)
 
         self.rowB1text = tk.StringVar(screen)
-        self.rowB2text = tk.StringVar(screen)
 
         # rowD (2nd service) and rowE (3rd service) share one grid cell; the raised one is visible
         self.bottomServiceRows = [self.rowD, self.rowE]
-
-        # self.rowB2text = ""
-        self.leadingScroll = -7
-        self.scrollPosition = self.leadingScroll
-        self.trailingSroll = 10
 
         rowB1 = tk.Label(
             self.rowB,
@@ -205,45 +206,87 @@ class PlatformBoard(PlatformDisplay):
         )
         rowB1.pack(side=tk.LEFT, padx=(0, int(20 * font_scale)))
 
-        self.rowB2 = tk.Entry(
-            self.rowB,
-            textvariable=self.rowB2text,
-            fg=BOARD_FONT_COLOUR,
-            bg="black",
-            bd=0,
-            font=(BOARD_FONT, int(BOARD_FONT_SIZE * font_scale)),
-            state="readonly",
-            readonlybackground="black",
-            relief="flat",
-            highlightthickness=0,
+        # Calling points are a canvas text item moved by whole pixels, so the scroll is
+        # smooth (an Entry can only scroll by whole characters).
+        self._calling_font = tkfont.Font(
+            root=screen, family=BOARD_FONT, size=int(BOARD_FONT_SIZE * font_scale)
         )
-        self.rowB2.pack(side=tk.LEFT, fill=tk.X, expand=1)
+        line_height = self._calling_font.metrics("linespace")
+        self.rowB2 = tk.Canvas(
+            self.rowB, bg="black", highlightthickness=0, height=line_height
+        )
+        # Fill the row's full height: a canvas only linespace tall clips glyphs that
+        # reach past the font's stated ascent/descent.
+        self.rowB2.pack(side=tk.LEFT, fill=tk.BOTH, expand=1)
+        self._calling_mid_y = line_height // 2
+        # Black rectangle behind the text, re-set every frame. The font's dots spill
+        # outside the bounding box Tk works out from its metrics, so if only the text
+        # moved, Tk would repaint just that box and leave stray dots behind. Touching
+        # this rectangle makes Tk repaint the whole strip.
+        self._calling_bg = self.rowB2.create_rectangle(
+            0, 0, 0, 0, fill="black", width=0
+        )
+        self._calling_item = self.rowB2.create_text(
+            0,
+            self._calling_mid_y,
+            text="",
+            anchor="w",
+            fill=BOARD_FONT_COLOUR,
+            font=self._calling_font,
+        )
+        self.rowB2.bind("<Configure>", self._on_calling_resize)
+
+        self._scroll_px_per_sec = SCROLL_PX_PER_SEC * font_scale
+        self._calling_width = 0
+        self._scroll_x = 0
+        self._reset_scroll(origin=0, pause=SCROLL_PAUSE_S)
+
+    def _on_calling_resize(self, event: tk.Event) -> None:
+        self._calling_mid_y = event.height // 2
+        self._place_calling_text(self._scroll_x)
+
+    def _place_calling_text(self, x: int) -> None:
+        self._scroll_x = x
+        self.rowB2.coords(self._calling_item, x, self._calling_mid_y)
+        self.rowB2.coords(
+            self._calling_bg,
+            0,
+            0,
+            self.rowB2.winfo_width(),
+            self.rowB2.winfo_height(),
+        )
+
+    def _reset_scroll(self, origin: int, pause: float) -> None:
+        """Start a scroll pass: rest at x=origin for pause seconds, then move left."""
+        self._scroll_origin = origin
+        self._scroll_pause = pause
+        self._scroll_start = time.monotonic()
 
     def show_bottom_service(self, index: int) -> None:
         self.bottomServiceRows[index].tkraise()
 
-    def advance_scroll(self, number: int = 1) -> None:
-        text = self.rowB2text.get()
-        entry_xview = self.rowB2.xview()
-        logger.debug(
-            f"Platform {self.platform_number} advance_scroll: pos={self.scrollPosition}, len={len(text)}, xview={entry_xview}"
-        )
-        if not text:
-            self.scrollPosition = self.leadingScroll
-            return
-        elif self.scrollPosition <= 0:
-            self.scrollPosition += number
-            return
-        elif self.scrollPosition == len(text):
-            self.scrollPosition = self.leadingScroll
-            self.rowB2.xview_scroll(-len(text) - 1, tk.UNITS)
-            logger.info(
-                f"Platform {self.platform_number} calling points wrapped: resetting scroll to {self.leadingScroll}"
-            )
-            return
+    def advance_scroll(self) -> None:
+        # Position comes from elapsed time, not a per-tick step, so a late tick
+        # doesn't show as a stutter.
+        canvas_width = self.rowB2.winfo_width()
+        if self._calling_width <= canvas_width:
+            x = 0  # fits (or empty): no need to scroll
         else:
-            self.scrollPosition += number
-            self.rowB2.xview(tk.MOVETO, self.scrollPosition / len(text))
+            elapsed = time.monotonic() - self._scroll_start
+            moving = max(0.0, elapsed - self._scroll_pause)
+            x = round(self._scroll_origin - moving * self._scroll_px_per_sec)
+            if x + self._calling_width < 0:
+                # fully off the left edge: come back in from the right
+                self._reset_scroll(origin=canvas_width, pause=0)
+                x = canvas_width
+        if x != self._scroll_x:
+            self._place_calling_text(x)
+
+    def _set_calling_points(self, text: str) -> None:
+        self.rowB2.itemconfigure(self._calling_item, text=text)
+        self._calling_width = self._calling_font.measure(text)
+        self._place_calling_text(0)
+        self._reset_scroll(origin=0, pause=SCROLL_PAUSE_S)
 
     def hide(self) -> None:
         self.rowA.grid_remove()
@@ -269,8 +312,7 @@ class PlatformBoard(PlatformDisplay):
 
         if view.has_primary_service:
             self.rowB1text.set("Calling at:")
-            self.rowB2text.set(view.calling_points)
-            self.scrollPosition = self.leadingScroll
+            self._set_calling_points(view.calling_points)
 
             if view.is_bus:
                 # For bus services, display replacement service message in carriage area
@@ -280,13 +322,12 @@ class PlatformBoard(PlatformDisplay):
                 self.num_carriages = view.carriages
                 draw_carriages(self.rowC, self.num_carriages)
 
-            self.rowB2.update_idletasks()
             logger.info(
-                f"Platform {self.platform_number} calling points set: {len(self.rowB2text.get())} chars, entry width={self.rowB2.winfo_width()}"
+                f"Platform {self.platform_number} calling points set: {len(view.calling_points)} chars, {self._calling_width}px, canvas width={self.rowB2.winfo_width()}"
             )
         else:
             self.rowB1text.set("")
-            self.rowB2text.set("")
+            self._set_calling_points("")
             self.rowC.delete("all")
 
         self.showRows()

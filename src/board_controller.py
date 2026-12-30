@@ -15,7 +15,7 @@ logger = logging.getLogger("station_board")
 REFRESH_MS = 15000
 BLANK_MS = 500
 SWITCH_BOTTOM_SERVICE_MS = 3000
-SCROLL_MS = 250
+SCROLL_MS = 20  # tk backend scrolls by pixels, based on time; this only sets the frame rate
 CLOCK_MS = 500
 
 
