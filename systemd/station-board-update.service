@@ -1,0 +1,10 @@
+[Unit]
+Description=Update Station Board Application
+
+[Service]
+Type=oneshot
+ExecStart=systemctl --user stop station-board.service
+ExecStart=python3 %h/.local/opt/update_station_board.py -b %h/.local/opt/station-board
+ExecStopPost=systemctl --user start station-board.service
+
+IOSchedulingClass=idle

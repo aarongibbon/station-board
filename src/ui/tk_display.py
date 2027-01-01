@@ -162,7 +162,6 @@ class PlatformBoard(PlatformDisplay):
             ),
         )
 
-        self.root = screen
         self.rowA = tk.Frame(screen, bg="black")
         self.rowB = tk.Frame(screen, bg="black")
         self.num_carriages = 0

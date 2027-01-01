@@ -1,0 +1,14 @@
+[Unit]
+Description=Station Board UI
+After=graphical-session.target
+Wants=graphical-session.target
+
+[Service]
+Type=simple
+ExecStart=%h/.local/opt/station-board
+WorkingDirectory=%h/.local/opt/
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target

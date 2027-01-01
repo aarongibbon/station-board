@@ -1,0 +1,10 @@
+[Unit]
+Description=Update Station Board overnight
+
+[Timer]
+OnCalendar=*-*-* 01:00:00
+Persistent=true
+Unit=station-board-update.service
+
+[Install]
+WantedBy=timers.target
